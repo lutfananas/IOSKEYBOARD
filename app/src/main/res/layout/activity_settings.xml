@@ -113,23 +113,91 @@
             <Switch android:id="@+id/swBubble" style="@style/Sw" android:text="Pop-up huruf saat ditekan" />
         </LinearLayout>
 
-        <TextView style="@style/Section" android:text="PENGETIKAN" />
+        <TextView style="@style/Section" android:text="HAPTIC ENGINE" />
 
         <LinearLayout style="@style/Card">
-            <Switch android:id="@+id/swHaptic" style="@style/Sw" android:text="Getaran (haptic)" />
+            <TextView
+                android:id="@+id/engineLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textColor="@color/sub"
+                android:textSize="13sp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:text="Preset"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <Button android:id="@+id/pEmpuk" style="@style/TestBtn" android:text="Empuk" />
+                <Button android:id="@+id/pIos" style="@style/TestBtn" android:text="iOS" />
+                <Button android:id="@+id/pMewah" style="@style/TestBtn" android:text="Mewah" />
+                <Button android:id="@+id/pTajam" style="@style/TestBtn" android:text="Tajam" />
+            </LinearLayout>
             <TextView
                 android:id="@+id/hapticLabel"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="14dp"
                 android:textColor="@color/text"
                 android:textSize="16sp" />
             <SeekBar
                 android:id="@+id/hapticStrength"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:layout_marginBottom="6dp" />
+                android:layout_marginTop="6dp" />
+            <TextView
+                android:id="@+id/softLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+            <SeekBar
+                android:id="@+id/hapticSoft"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" />
+            <TextView
+                android:id="@+id/sharpLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+            <SeekBar
+                android:id="@+id/hapticSharp"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp" />
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="14dp"
+                android:text="Coba rasakan"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+                <Button android:id="@+id/tKey" style="@style/TestBtn" android:text="Huruf" />
+                <Button android:id="@+id/tDel" style="@style/TestBtn" android:text="Hapus" />
+                <Button android:id="@+id/tSpace" style="@style/TestBtn" android:text="Spasi" />
+                <Button android:id="@+id/tPop" style="@style/TestBtn" android:text="Pop" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <TextView style="@style/Section" android:text="PENGETIKAN" />
+
+        <LinearLayout style="@style/Card">
+            <Switch android:id="@+id/swHaptic" style="@style/Sw" android:text="Getaran (haptic)" />
             <Switch android:id="@+id/swSound" style="@style/Sw" android:text="Suara klik" />
             <Switch android:id="@+id/swCaps" style="@style/Sw" android:text="Huruf besar otomatis" />
             <Switch android:id="@+id/swDot" style="@style/Sw" android:text="Spasi dua kali = titik" />

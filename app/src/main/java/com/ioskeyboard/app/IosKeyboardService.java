@@ -93,9 +93,8 @@ public final class IosKeyboardService extends InputMethodService {
     /** settings apply instantly, even while the keyboard is open */
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener prefListener =
             (sp, key) -> {
-                if (Prefs.HAPTIC_STRENGTH.equals(key)) {
-                    fb.setStrength(prefs.hapticStrength());
-                    fb.play(Feedback.KEY); // preview the new strength while sliding
+                if (Prefs.isHapticKey(key)) {
+                    fb.setParams(prefs.hapticStrength(), prefs.hapticSoft(), prefs.hapticSharp());
                     return;
                 }
                 if (kv != null && !Prefs.RECENT.equals(key)) applyPrefs();
@@ -208,7 +207,7 @@ public final class IosKeyboardService extends InputMethodService {
         setupGlass(win);
         fb.haptic = prefs.haptic();
         fb.sound = prefs.sound();
-        fb.setStrength(prefs.hapticStrength());
+        fb.setParams(prefs.hapticStrength(), prefs.hapticSoft(), prefs.hapticSharp());
         autoCapOn = prefs.autoCap();
         dblSpaceOn = prefs.doubleSpace();
         if (kv != null) {
