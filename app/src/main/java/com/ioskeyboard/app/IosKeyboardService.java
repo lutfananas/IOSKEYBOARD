@@ -320,7 +320,7 @@ public final class IosKeyboardService extends InputMethodService {
 
     private void updateBubbles() {
         if (bubbles == null || kv == null) return;
-        if (sugCount == 0 || kv.getVisibility() != View.VISIBLE || !isInputViewShown()) {
+        if (sugCount == 0 || !kv.isShown()) {
             bubbles.hide();
             return;
         }
