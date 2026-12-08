@@ -10,7 +10,13 @@ import android.view.inputmethod.CursorAnchorInfo;
 import java.util.function.Consumer;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.os.Process;
 import android.os.SystemClock;
+import android.hardware.display.DisplayManager;
+import android.view.Display;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
@@ -53,7 +59,6 @@ public final class IosKeyboardService extends InputMethodService {
     private final String[] sugValue = new String[3];
     private int sugCount;
     private String curWord = "";
-    private final ArrayList<String> candTmp = new ArrayList<>();
 
     private String[] stripEmoji = DEFAULT_EMOJI;
 
@@ -62,12 +67,25 @@ public final class IosKeyboardService extends InputMethodService {
     private boolean glassOn;
     private Consumer<Boolean> blurListener;
 
+    // window state cache: changing window attributes forces a relayout, so only touch them on change
+    private boolean windowPrepared, navStyled, navDark;
+    private int lastBlur = -1, lastRootColor;
+
+    /** word lookup runs here so a keystroke never waits for the dictionary */
+    private final HandlerThread worker = new HandlerThread("kb-suggest", Process.THREAD_PRIORITY_DEFAULT);
+    private Handler bg;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private int sugGen;
+    private String sugFor = "";
+
     @Override
     public void onCreate() {
         super.onCreate();
         prefs = new Prefs(this);
         fb = new Feedback(this);
         suggest = new Suggest(this);
+        worker.start();
+        bg = new Handler(worker.getLooper());
         loadRecent();
         prefs.sp.registerOnSharedPreferenceChangeListener(prefListener);
     }
@@ -81,6 +99,7 @@ public final class IosKeyboardService extends InputMethodService {
     @Override
     public View onCreateInputView() {
         root = new FrameLayout(this);
+        if (Build.VERSION.SDK_INT >= 29) root.setForceDarkAllowed(false); // ColorOS app dark mode
         kv = new KeyboardView(this);
         emoji = new EmojiPanel(this);
         emoji.setVisibility(View.GONE);
@@ -111,21 +130,55 @@ public final class IosKeyboardService extends InputMethodService {
 
     /** Real-time blur of the app behind the keyboard (Android 12+ when the device allows it). */
     private void setupGlass(Window w) {
+        if (w == null) return;
+        if (!windowPrepared) {
+            windowPrepared = true;
+            if (Build.VERSION.SDK_INT >= 31) {
+                w.setFormat(PixelFormat.TRANSLUCENT);
+                w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            }
+            requestHighRefreshRate(w);
+        }
         glassOn = false;
-        if (w == null || Build.VERSION.SDK_INT < 31) return;
+        if (Build.VERSION.SDK_INT < 31) return;
         WindowManager wm = getSystemService(WindowManager.class);
         if (wm == null) return;
         if (blurListener == null) {
-            blurListener = enabled -> applyPrefs();
+            blurListener = enabled -> main.post(this::applyPrefs);
             try {
                 wm.addCrossWindowBlurEnabledListener(getMainExecutor(), blurListener);
             } catch (Throwable ignored) {
             }
         }
         glassOn = wm.isCrossWindowBlurEnabled();
-        w.setFormat(PixelFormat.TRANSLUCENT);
-        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        w.setBackgroundBlurRadius(glassOn ? Math.round(30 * getResources().getDisplayMetrics().density) : 0);
+        int radius = glassOn ? Math.round(24 * getResources().getDisplayMetrics().density) : 0;
+        if (radius != lastBlur) {
+            lastBlur = radius;
+            w.setBackgroundBlurRadius(radius);
+        }
+    }
+
+    /**
+     * ColorOS / OxygenOS often keep third-party windows at 60 Hz. Ask for the panel's fastest
+     * mode (same resolution) while the keyboard is visible so key presses animate at 90/120 Hz.
+     */
+    private void requestHighRefreshRate(Window w) {
+        try {
+            DisplayManager dm = getSystemService(DisplayManager.class);
+            Display d = dm != null ? dm.getDisplay(Display.DEFAULT_DISPLAY) : null;
+            if (d == null) return;
+            Display.Mode cur = d.getMode(), best = cur;
+            for (Display.Mode m : d.getSupportedModes()) {
+                if (m.getPhysicalWidth() == cur.getPhysicalWidth()
+                        && m.getPhysicalHeight() == cur.getPhysicalHeight()
+                        && m.getRefreshRate() > best.getRefreshRate()) best = m;
+            }
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.preferredDisplayModeId = best.getModeId();
+            lp.preferredRefreshRate = best.getRefreshRate();
+            w.setAttributes(lp);
+        } catch (Throwable ignored) {
+        }
     }
 
     @Override
@@ -139,6 +192,8 @@ public final class IosKeyboardService extends InputMethodService {
         }
         if (bubbles != null) bubbles.hide();
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener);
+        worker.quitSafely();
+        fb.quit();
         super.onDestroy();
     }
 
@@ -157,13 +212,19 @@ public final class IosKeyboardService extends InputMethodService {
             kv.setBubbles(prefs.bubble());
             emoji.applyTheme(theme);
             float t = prefs.glass() / 100f;
-            root.setBackgroundColor(glassOn
+            int rc = glassOn
                     ? KbTheme.withAlpha(theme.glass, 0.85f - 0.82f * t)
-                    : KbTheme.withAlpha(theme.solid, 0.97f - 0.4f * t));
+                    : KbTheme.withAlpha(theme.solid, 0.97f - 0.4f * t);
+            if (rc != lastRootColor) {
+                lastRootColor = rc;
+                root.setBackgroundColor(rc);
+            }
             bubbles.setTheme(theme);
         }
         Window w = win;
-        if (w != null) {
+        if (w != null && (!navStyled || navDark != theme.dark)) {
+            navStyled = true;
+            navDark = theme.dark;
             w.setNavigationBarColor(Color.TRANSPARENT);
             if (Build.VERSION.SDK_INT >= 29) w.setNavigationBarContrastEnforced(false);
             if (Build.VERSION.SDK_INT >= 30) {
@@ -211,6 +272,8 @@ public final class IosKeyboardService extends InputMethodService {
         for (int i = 0; i < expected.length; i++) expected[i] = -2;
         lastWasSpace = false;
         anchorX = anchorY = Float.NaN;
+        sugFor = "";
+        sugGen++;
         InputConnection ic = getCurrentInputConnection();
         if (ic != null && suggestOn) {
             try {
@@ -443,6 +506,8 @@ public final class IosKeyboardService extends InputMethodService {
     void onSuggestion(int idx) {
         if (idx < 0 || idx > 2 || sugValue[idx] == null) return;
         String w = sugValue[idx];
+        // bubbles computed for an older prefix: "keep what I typed" means the current word
+        if (!sugFor.equals(curWord) && w.equals(sugFor)) w = curWord;
         if (!w.equals(curWord)) {
             deleteBefore(curWord.length());
             commit(w);
@@ -518,9 +583,6 @@ public final class IosKeyboardService extends InputMethodService {
     }
 
     private void updateSuggestions() {
-        sugCount = 0;
-        sugLabel[0] = sugLabel[1] = sugLabel[2] = null;
-        sugValue[0] = sugValue[1] = sugValue[2] = null;
         int n = before.length(), i = n;
         while (i > 0) {
             char c = before.charAt(i - 1);
@@ -528,22 +590,42 @@ public final class IosKeyboardService extends InputMethodService {
             else break;
         }
         curWord = before.substring(i);
-        if (!suggestOn || curWord.isEmpty() || selStart != selEnd) return;
-
-        candTmp.clear();
-        boolean known = suggest.lookup(curWord, candTmp);
-        String a = candTmp.size() > 0 ? candTmp.get(0) : null;
-        String b = candTmp.size() > 1 ? candTmp.get(1) : null;
-        if (known) {
-            set(0, b, b);
-            set(1, curWord, curWord);
-            set(2, a, a);
-        } else {
-            set(0, "“" + curWord + "”", curWord);
-            set(1, a, a);
-            set(2, b, b);
+        if (!suggestOn || curWord.isEmpty() || selStart != selEnd) {
+            sugGen++;
+            bg.removeCallbacksAndMessages(null);
+            sugCount = 0;
+            sugLabel[0] = sugLabel[1] = sugLabel[2] = null;
+            sugValue[0] = sugValue[1] = sugValue[2] = null;
+            sugFor = "";
+            return;
         }
-        sugCount = 3;
+        if (curWord.equals(sugFor)) return;
+        // Look the word up off the UI thread; the previous bubbles stay until the answer arrives
+        // (usually within a millisecond), so nothing flickers and no keystroke waits.
+        final String word = curWord;
+        final int gen = ++sugGen;
+        bg.removeCallbacksAndMessages(null);
+        bg.post(() -> {
+            ArrayList<String> c = new ArrayList<>(2);
+            final boolean known = suggest.lookup(word, c);
+            final String a = c.size() > 0 ? c.get(0) : null;
+            final String b = c.size() > 1 ? c.get(1) : null;
+            main.post(() -> {
+                if (gen != sugGen) return;
+                if (known) {
+                    set(0, b, b);
+                    set(1, word, word);
+                    set(2, a, a);
+                } else {
+                    set(0, "“" + word + "”", word);
+                    set(1, a, a);
+                    set(2, b, b);
+                }
+                sugFor = word;
+                sugCount = 3;
+                updateBubbles();
+            });
+        });
     }
 
     private void set(int i, String label, String value) {

@@ -216,23 +216,23 @@ final class Suggest {
         return lo;
     }
 
-    /** true if a and b differ by one substitution, insertion, deletion or adjacent swap. */
+    /** true if a and b differ by one substitution, insertion, deletion or adjacent swap (no allocations). */
     static boolean oneEdit(String a, String b) {
         int la = a.length(), lb = b.length();
         if (la == lb) {
             int i = 0;
             while (i < la && a.charAt(i) == b.charAt(i)) i++;
             if (i == la) return false;
-            if (a.substring(i + 1).equals(b.substring(i + 1))) return true;
+            if (a.regionMatches(i + 1, b, i + 1, la - i - 1)) return true;
             return i + 1 < la && a.charAt(i) == b.charAt(i + 1) && a.charAt(i + 1) == b.charAt(i)
-                    && a.substring(i + 2).equals(b.substring(i + 2));
+                    && a.regionMatches(i + 2, b, i + 2, la - i - 2);
         }
         if (la > lb) {
             String t = a; a = b; b = t;
-            la = a.length(); lb = b.length();
+            la = a.length();
         }
         int i = 0;
         while (i < la && a.charAt(i) == b.charAt(i)) i++;
-        return a.substring(i).equals(b.substring(i + 1));
+        return a.regionMatches(i, b, i + 1, la - i);
     }
 }

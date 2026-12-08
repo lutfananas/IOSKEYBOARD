@@ -66,23 +66,31 @@ final class SuggestionBubbles {
         }
     }
 
+    private final int[] scr = new int[2], inWin = new int[2];
+    private int lastPx = Integer.MIN_VALUE, lastPy, lastW, lastH;
+
     /**
      * @param anchorX  screen x of the cursor, or NaN when unknown
      * @param anchorY  screen y of the cursor top, or NaN when unknown
      */
     void show(View parent, String[] src, int n, float anchorX, float anchorY) {
-        count = 0;
+        boolean changed = false;
+        int cnt = 0;
         for (int i = 0; i < 3; i++) {
-            labels[i] = i < n ? src[i] : null;
-            if (labels[i] != null) count++;
+            String l = i < n ? src[i] : null;
+            if (l != null) cnt++;
+            if (l == null ? labels[i] != null : !l.equals(labels[i])) {
+                labels[i] = l;
+                changed = true;
+            }
         }
+        count = cnt;
         if (count == 0 || parent == null || parent.getWindowToken() == null || !parent.isAttachedToWindow()) {
             hide();
             return;
         }
-        measure();
+        if (changed || popW == 0) measure();
 
-        int[] scr = new int[2];
         parent.getLocationOnScreen(scr);
         int screenW = parent.getRootView().getWidth();
         if (screenW <= 0) screenW = parent.getWidth();
@@ -97,17 +105,23 @@ final class SuggestionBubbles {
         int y = Math.max(0, bottom - popH);
 
         // PopupWindow coordinates of an IME sub-window are relative to the IME window
-        int[] inWin = new int[2];
         parent.getLocationInWindow(inWin);
-        int winX = scr[0] - inWin[0], winY = scr[1] - inWin[1];
-        wantX = x;
-        wantY = y;
+        final int winX = scr[0] - inWin[0], winY = scr[1] - inWin[1];
         int px = x - winX + corrX, py = y - winY + corrY;
 
-        boolean wasShowing = pop.isShowing();
-        if (wasShowing) {
-            pop.update(px, py, popW, popH);
-            view.invalidate();
+        if (pop.isShowing()) {
+            // Moving / resizing a window is an IPC + relayout. While the cursor walks along a line,
+            // only follow it in coarse steps, and never re-layout when nothing moved.
+            boolean sameSize = popW == lastW && popH == lastH;
+            boolean smallMove = Math.abs(px - lastPx) < 28 * dp && Math.abs(py - lastPy) < 6 * dp;
+            if (!sameSize || !smallMove) {
+                lastPx = px;
+                lastPy = py;
+                lastW = popW;
+                lastH = popH;
+                pop.update(px, py, popW, popH);
+            }
+            if (changed) view.invalidate();
         } else {
             pop.setWidth(popW);
             pop.setHeight(popH);
@@ -116,17 +130,23 @@ final class SuggestionBubbles {
             } catch (Throwable t) {
                 return;
             }
+            lastPx = px;
+            lastPy = py;
+            lastW = popW;
+            lastH = popH;
             view.setPivotX(popW / 2f);
             view.setPivotY(popH);
             view.setScaleX(0.7f);
             view.setScaleY(0.7f);
             view.setAlpha(0f);
             view.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(220)
-                    .setInterpolator(new OvershootInterpolator(1.6f)).start();
+                    .setInterpolator(POP).start();
         }
+        wantX = x;
+        wantY = y;
         if (!measuredCorrection) {
             view.post(() -> {
-                if (!pop.isShowing()) return;
+                if (!pop.isShowing() || measuredCorrection) return;
                 int[] real = new int[2];
                 view.getLocationOnScreen(real);
                 int dx = wantX - real[0], dy = wantY - real[1];
@@ -134,15 +154,15 @@ final class SuggestionBubbles {
                 if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
                     corrX += dx;
                     corrY += dy;
-                    int[] wl = new int[2];
-                    parent.getLocationInWindow(wl);
-                    int[] sl = new int[2];
-                    parent.getLocationOnScreen(sl);
-                    pop.update(wantX - (sl[0] - wl[0]) + corrX, wantY - (sl[1] - wl[1]) + corrY, popW, popH);
+                    lastPx += dx;
+                    lastPy += dy;
+                    pop.update(lastPx, lastPy, popW, popH);
                 }
             });
         }
     }
+
+    private static final OvershootInterpolator POP = new OvershootInterpolator(1.6f);
 
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -154,25 +174,36 @@ final class SuggestionBubbles {
         rim.setStyle(Paint.Style.STROKE);
     }
 
+    private final String[] shown = new String[3];
+    private final Paint.FontMetrics fm = new Paint.FontMetrics();
+
     private void measure() {
         text.setTextSize(17 * dp);
         rim.setStrokeWidth(0.8f * dp);
         float h = 38 * dp, padX = 18 * dp, minW = 58 * dp, overlap = 10 * dp;
         float margin = 10 * dp; // room for tilt + shadow
-        float x = margin;
+        float x = 0;
         float lift = 13 * dp; // middle pill sits higher
         for (int i = 0; i < 3; i++) {
             if (labels[i] == null) {
                 pills[i].setEmpty();
+                shown[i] = null;
                 continue;
             }
             float w = Math.max(minW, text.measureText(labels[i]) + padX * 2);
             w = Math.min(w, 160 * dp);
             float top = margin + (i == 1 ? 0 : lift);
             pills[i].set(x, top, x + w, top + h);
+            shown[i] = fit(labels[i], w - 20 * dp);
             x += w - overlap;
         }
-        popW = (int) Math.ceil(x + overlap + margin);
+        float content = x + overlap;
+        // round the window width up to 32dp steps so it rarely needs resizing while typing
+        float step = 32 * dp;
+        float wq = (float) Math.ceil((content + margin * 2) / step) * step;
+        float shift = (wq - content) / 2f;
+        for (RectF r : pills) if (!r.isEmpty()) r.offset(shift, 0);
+        popW = (int) wq;
         popH = (int) Math.ceil(margin * 2 + lift + h);
     }
 
@@ -186,6 +217,7 @@ final class SuggestionBubbles {
         BubbleView() {
             super(ime);
             setLayerType(LAYER_TYPE_HARDWARE, null);
+            if (android.os.Build.VERSION.SDK_INT >= 29) setForceDarkAllowed(false);
         }
 
         @Override
@@ -210,9 +242,9 @@ final class SuggestionBubbles {
             rim.setColor(th.pillRim);
             c.drawRoundRect(r, rad, rad, rim);
             text.setColor(th.pillText);
-            Paint.FontMetrics fm = text.getFontMetrics();
+            text.getFontMetrics(fm);
             float ty = r.centerY() - (fm.ascent + fm.descent) / 2f;
-            c.drawText(fit(labels[i], r.width() - 20 * dp), r.centerX(), ty, text);
+            c.drawText(shown[i], r.centerX(), ty, text);
             c.restore();
         }
 
@@ -232,6 +264,7 @@ final class SuggestionBubbles {
         public boolean onTouchEvent(MotionEvent e) {
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    if (android.os.Build.VERSION.SDK_INT >= 30) requestUnbufferedDispatch(e);
                     pressed = hit(e.getX(), e.getY());
                     if (pressed >= 0) {
                         ime.feedback(Feedback.KEY);

@@ -9,6 +9,7 @@ import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -181,6 +182,7 @@ public final class KeyboardView extends View {
         this.ime = ime;
         dp = getResources().getDisplayMetrics().density;
         for (int i = 0; i < ptrs.length; i++) ptrs[i] = new Ptr();
+        if (Build.VERSION.SDK_INT >= 29) setForceDarkAllowed(false);
 
         Typeface reg = Typeface.create("sans-serif", Typeface.NORMAL);
         text.setTypeface(reg);
@@ -464,6 +466,9 @@ public final class KeyboardView extends View {
         int a = e.getActionMasked();
         switch (a) {
             case MotionEvent.ACTION_DOWN:
+                // deliver moves immediately instead of batching them per frame (lower latency)
+                if (Build.VERSION.SDK_INT >= 30) requestUnbufferedDispatch(e);
+                // fall through
             case MotionEvent.ACTION_POINTER_DOWN: {
                 int i = e.getActionIndex();
                 down(e.getPointerId(i), e.getX(i), e.getY(i));

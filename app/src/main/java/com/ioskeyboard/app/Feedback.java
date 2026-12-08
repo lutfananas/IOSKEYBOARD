@@ -3,6 +3,9 @@ package com.ioskeyboard.app;
 import android.content.Context;
 import android.media.AudioManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Process;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.os.VibratorManager;
@@ -14,7 +17,12 @@ final class Feedback {
     private final Vibrator vib;
     private final AudioManager am;
     private final VibrationEffect fx;
-    boolean haptic = true, sound = false;
+    volatile boolean haptic = true, sound = false;
+
+    /** Vibrator / audio calls are binder IPC; keep them off the UI thread so typing never stalls. */
+    private final HandlerThread thread = new HandlerThread("kb-fx", Process.THREAD_PRIORITY_URGENT_DISPLAY);
+    private final Handler fxh;
+    private final Runnable[] jobs = new Runnable[4];
 
     Feedback(Context c) {
         Vibrator v;
@@ -40,9 +48,24 @@ final class Feedback {
             }
         }
         fx = e;
+        thread.start();
+        fxh = new Handler(thread.getLooper());
+        for (int i = 0; i < jobs.length; i++) {
+            final int t = i;
+            jobs[i] = () -> playNow(t);
+        }
     }
 
     void play(int type) {
+        if (!haptic && !sound) return;
+        fxh.post(jobs[type < 0 || type > 3 ? 0 : type]);
+    }
+
+    void quit() {
+        thread.quitSafely();
+    }
+
+    private void playNow(int type) {
         if (haptic && vib != null && fx != null) {
             try { vib.vibrate(fx); } catch (Throwable ignored) { }
         }
