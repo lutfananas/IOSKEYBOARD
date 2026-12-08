@@ -103,6 +103,9 @@ public final class IosKeyboardService extends InputMethodService {
     @Override
     public View onCreateInputView() {
         root = new FrameLayout(this);
+        // the view is rebuilt on config changes (dark mode, rotation, font size, some app switches):
+        // forget the cached colour or the new root would be left with no background at all
+        lastRootColor = 0;
         if (Build.VERSION.SDK_INT >= 29) root.setForceDarkAllowed(false); // ColorOS app dark mode
         kv = new KeyboardView(this);
         emoji = new EmojiPanel(this);
@@ -217,9 +220,18 @@ public final class IosKeyboardService extends InputMethodService {
             kv.setBubbles(prefs.bubble());
             emoji.applyTheme(theme);
             float t = prefs.glass() / 100f;
-            int rc = glassOn
-                    ? KbTheme.withAlpha(theme.glass, 0.85f - 0.82f * t)
-                    : KbTheme.withAlpha(theme.solid, 0.97f - 0.4f * t);
+            int rc;
+            if (glassOn) {
+                float a = 0.85f - 0.82f * t;
+                // "stable colour": keep enough of the theme tint that a white or black app behind
+                // the keyboard can't swing its colour much
+                if (prefs.stableColor()) a = Math.max(a, theme.dark ? 0.55f : 0.62f);
+                rc = KbTheme.withAlpha(theme.glass, a);
+            } else {
+                // no real blur available (battery saver, Android < 12, OEM switched it off):
+                // a see-through background would show the app sharply → stay (almost) solid
+                rc = KbTheme.withAlpha(theme.solid, 0.98f - 0.08f * t);
+            }
             if (rc != lastRootColor) {
                 lastRootColor = rc;
                 root.setBackgroundColor(rc);

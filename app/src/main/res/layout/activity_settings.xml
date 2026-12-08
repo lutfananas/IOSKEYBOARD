@@ -110,6 +110,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp" />
+            <Switch android:id="@+id/swStable" style="@style/Sw" android:text="Warna stabil di semua aplikasi" />
             <Switch android:id="@+id/swBubble" style="@style/Sw" android:text="Pop-up huruf saat ditekan" />
         </LinearLayout>
 

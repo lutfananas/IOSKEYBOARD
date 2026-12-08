@@ -6,7 +6,7 @@ import android.content.SharedPreferences;
 final class Prefs {
     static final String THEME = "theme", HAPTIC = "haptic", SOUND = "sound", AUTOCAP = "autocap",
             DOUBLE_SPACE = "dblspace", SUGGEST = "suggest", HEIGHT = "height", RECENT = "emoji_recent",
-            BUBBLE = "bubble", BOTTOM = "bottom_pad", GLASS = "glass_transp", HAPTIC_STRENGTH = "haptic_strength2", HAPTIC_SOFT = "haptic_soft", HAPTIC_SHARP = "haptic_sharp";
+            BUBBLE = "bubble", BOTTOM = "bottom_pad", GLASS = "glass_transp", HAPTIC_STRENGTH = "haptic_strength2", HAPTIC_SOFT = "haptic_soft", HAPTIC_SHARP = "haptic_sharp", STABLE = "stable_color";
     static final int DEF_STRENGTH = 60, DEF_SOFT = 75, DEF_SHARP = 35;
 
     final SharedPreferences sp;
@@ -37,6 +37,8 @@ final class Prefs {
     static boolean isHapticKey(String k) {
         return HAPTIC_STRENGTH.equals(k) || HAPTIC_SOFT.equals(k) || HAPTIC_SHARP.equals(k);
     }
+    /** keep the keyboard colour stable regardless of the app behind it */
+    boolean stableColor() { return sp.getBoolean(STABLE, true); }
     int glass() { return sp.getInt(GLASS, 70); }
 
     String recent() { return sp.getString(RECENT, ""); }

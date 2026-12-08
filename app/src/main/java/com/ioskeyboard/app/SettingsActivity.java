@@ -54,6 +54,7 @@ public final class SettingsActivity extends Activity {
 
         setupHaptics();
         bind(R.id.swBubble, Prefs.BUBBLE, prefs.bubble());
+        bind(R.id.swStable, Prefs.STABLE, prefs.stableColor());
         bind(R.id.swHaptic, Prefs.HAPTIC, prefs.haptic());
         bind(R.id.swSound, Prefs.SOUND, prefs.sound());
         bind(R.id.swCaps, Prefs.AUTOCAP, prefs.autoCap());
