@@ -117,6 +117,19 @@
 
         <LinearLayout style="@style/Card">
             <Switch android:id="@+id/swHaptic" style="@style/Sw" android:text="Getaran (haptic)" />
+            <TextView
+                android:id="@+id/hapticLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textColor="@color/text"
+                android:textSize="16sp" />
+            <SeekBar
+                android:id="@+id/hapticStrength"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:layout_marginBottom="6dp" />
             <Switch android:id="@+id/swSound" style="@style/Sw" android:text="Suara klik" />
             <Switch android:id="@+id/swCaps" style="@style/Sw" android:text="Huruf besar otomatis" />
             <Switch android:id="@+id/swDot" style="@style/Sw" android:text="Spasi dua kali = titik" />

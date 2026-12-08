@@ -52,6 +52,8 @@ public final class SettingsActivity extends Activity {
         slider(R.id.glass, R.id.glassLabel, Prefs.GLASS, 0, 100, prefs.glass(),
                 "Transparansi blur: %d%%");
 
+        slider(R.id.hapticStrength, R.id.hapticLabel, Prefs.HAPTIC_STRENGTH, 0, 100, prefs.hapticStrength(),
+                "Kekuatan getaran: %d%%");
         bind(R.id.swBubble, Prefs.BUBBLE, prefs.bubble());
         bind(R.id.swHaptic, Prefs.HAPTIC, prefs.haptic());
         bind(R.id.swSound, Prefs.SOUND, prefs.sound());

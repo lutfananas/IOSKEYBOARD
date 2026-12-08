@@ -144,7 +144,7 @@ public final class KeyboardView extends View {
                 p.strip = -1;
                 p.committed = true;
                 stripPressed = -1;
-                ime.feedback(Feedback.KEY);
+                ime.feedback(Feedback.POP);
                 ime.showImePicker();
                 invalidate();
                 return;
@@ -731,7 +731,7 @@ public final class KeyboardView extends View {
         p.lastCursorX = p.curX;
         cursorMode = true;
         cursorChangeAt = SystemClock.uptimeMillis();
-        ime.feedback(Feedback.KEY);
+        ime.feedback(Feedback.POP);
         invalidate();
     }
 
@@ -752,7 +752,7 @@ public final class KeyboardView extends View {
         altBox.set(l, top, l + w, top + boxH);
         int s = (int) ((k.rect.centerX() - l - pad) / altCell);
         altSel = Math.max(0, Math.min(altList.length - 1, s));
-        ime.feedback(Feedback.KEY);
+        ime.feedback(Feedback.POP);
         invalidate();
     }
 
