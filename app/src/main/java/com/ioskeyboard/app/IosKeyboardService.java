@@ -2,11 +2,9 @@ package com.ioskeyboard.app;
 
 import android.content.Context;
 import android.graphics.Color;
-import android.graphics.Matrix;
 import android.graphics.PixelFormat;
 import android.graphics.drawable.ColorDrawable;
 import android.view.WindowManager;
-import android.view.inputmethod.CursorAnchorInfo;
 import java.util.function.Consumer;
 import android.inputmethodservice.InputMethodService;
 import android.os.Build;
@@ -62,8 +60,6 @@ public final class IosKeyboardService extends InputMethodService {
 
     private String[] stripEmoji = DEFAULT_EMOJI;
 
-    private SuggestionBubbles bubbles;
-    private float anchorX = Float.NaN, anchorY = Float.NaN;
     private boolean glassOn;
     private Consumer<Boolean> blurListener;
 
@@ -110,8 +106,6 @@ public final class IosKeyboardService extends InputMethodService {
         kv = new KeyboardView(this);
         emoji = new EmojiPanel(this);
         emoji.setVisibility(View.GONE);
-        if (bubbles != null) bubbles.hide();
-        bubbles = new SuggestionBubbles(this);
         root.addView(kv, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT));
         root.addView(emoji, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
@@ -197,7 +191,6 @@ public final class IosKeyboardService extends InputMethodService {
             } catch (Throwable ignored) {
             }
         }
-        if (bubbles != null) bubbles.hide();
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener);
         worker.quitSafely();
         fb.quit();
@@ -236,7 +229,6 @@ public final class IosKeyboardService extends InputMethodService {
                 lastRootColor = rc;
                 root.setBackgroundColor(rc);
             }
-            bubbles.setTheme(theme);
         }
         Window w = win;
         if (w != null && (!navStyled || navDark != theme.dark)) {
@@ -288,56 +280,21 @@ public final class IosKeyboardService extends InputMethodService {
         expectedPos = 0;
         for (int i = 0; i < expected.length; i++) expected[i] = -2;
         lastWasSpace = false;
-        anchorX = anchorY = Float.NaN;
         sugFor = "";
         sugGen++;
-        InputConnection ic = getCurrentInputConnection();
-        if (ic != null && suggestOn) {
-            try {
-                ic.requestCursorUpdates(InputConnection.CURSOR_UPDATE_MONITOR
-                        | InputConnection.CURSOR_UPDATE_IMMEDIATE);
-            } catch (Throwable ignored) {
-            }
-        }
         resync();
         refresh();
     }
 
-    @Override
-    public void onUpdateCursorAnchorInfo(CursorAnchorInfo ci) {
-        float x = ci.getInsertionMarkerHorizontal(), top = ci.getInsertionMarkerTop();
-        if (Float.isNaN(x) || Float.isNaN(top)) {
-            anchorX = anchorY = Float.NaN;
-        } else {
-            float[] pt = {x, top};
-            Matrix m = ci.getMatrix();
-            if (m != null) m.mapPoints(pt);
-            anchorX = pt[0];
-            anchorY = pt[1];
-        }
-        updateBubbles();
-    }
-
+    /** Suggestions are drawn by the keyboard itself (as floating pills in the top row). */
     private void updateBubbles() {
-        if (bubbles == null || kv == null) return;
-        if (sugCount == 0 || !kv.isShown()) {
-            bubbles.hide();
-            return;
-        }
-        bubbles.show(kv, sugLabel, sugCount, anchorX, anchorY);
-    }
-
-    @Override
-    public void onWindowHidden() {
-        super.onWindowHidden();
-        if (bubbles != null) bubbles.hide();
+        if (kv != null) kv.setSuggestions(sugCount, sugLabel);
     }
 
     @Override
     public void onFinishInputView(boolean finishingInput) {
         super.onFinishInputView(finishingInput);
         if (kv != null) kv.cancelTouches();
-        if (bubbles != null) bubbles.hide();
         suggest.saveAsync();
     }
 
@@ -552,7 +509,6 @@ public final class IosKeyboardService extends InputMethodService {
             emoji.open();
             emoji.setVisibility(View.VISIBLE);
             kv.setVisibility(View.INVISIBLE);
-            bubbles.hide();
         } else {
             emoji.setVisibility(View.GONE);
             kv.setVisibility(View.VISIBLE);

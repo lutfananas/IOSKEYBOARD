@@ -77,7 +77,7 @@ public final class KeyboardView extends View {
         boolean active;
         Key key;
         float downX, downY, lastCursorX, curX;
-        boolean committed, fromMode, moved, cursor, alt;
+        boolean committed, fromMode, moved, cursor, alt, sug;
         int strip = -1;
     }
 
@@ -101,6 +101,19 @@ public final class KeyboardView extends View {
 
     // strip
     private int stripPressed = -1;
+
+    // iOS 26 style suggestion pills (drawn in the strip while a word is being typed)
+    private static final float[] TILT = {-8f, -3f, 8f};
+    private final RectF[] pill = {new RectF(), new RectF(), new RectF()};
+    private final String[] pillLabel = new String[3];
+    private final String[] pillShown = new String[3];
+    private final float[] pillW = new float[3];
+    private final Paint pillPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+    private final Paint pillFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pillRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint.FontMetrics pillFm = new Paint.FontMetrics();
+    private boolean hasSug;
+    private long sugAppearAt;
     static final int STRIP_EMOJI_COUNT = 8;
 
     private static final HashMap<String, String[]> ALTS = new HashMap<>();
@@ -139,7 +152,7 @@ public final class KeyboardView extends View {
         @Override
         public void run() {
             Ptr p = lpPtr;
-            if (p != null && p.active && p.strip == STRIP_EMOJI_COUNT) {
+            if (p != null && p.active && !p.sug && p.strip == STRIP_EMOJI_COUNT) {
                 // hold the chevron: switch keyboard (replaces the globe key)
                 p.strip = -1;
                 p.committed = true;
@@ -194,6 +207,9 @@ public final class KeyboardView extends View {
         stripText.setTypeface(reg);
         stripText.setTextAlign(Paint.Align.CENTER);
         emojiText.setTextAlign(Paint.Align.CENTER);
+        pillPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        pillPaint.setTextAlign(Paint.Align.CENTER);
+        pillRimPaint.setStyle(Paint.Style.STROKE);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
@@ -266,6 +282,85 @@ public final class KeyboardView extends View {
             bottomDp = d;
             requestLayout();
         }
+    }
+
+    /** Called by the service whenever the suggestions change. */
+    void setSuggestions(int count, String[] labels) {
+        boolean any = false, changed = false;
+        for (int i = 0; i < 3; i++) {
+            String l = i < count ? labels[i] : null;
+            if (l != null) any = true;
+            if (l == null ? pillLabel[i] != null : !l.equals(pillLabel[i])) {
+                pillLabel[i] = l;
+                changed = true;
+            }
+        }
+        if (any && !hasSug) sugAppearAt = SystemClock.uptimeMillis();
+        if (any != hasSug) {
+            hasSug = any;
+            stripPressed = -1;
+            changed = true;
+        }
+        if (changed) {
+            layoutPills();
+            invalidate();
+        }
+    }
+
+    private void layoutPills() {
+        if (width == 0) return;
+        pillPaint.setTextSize(Math.min(stripH * 0.37f, 16.5f * dp));
+        pillRimPaint.setStrokeWidth(0.8f * dp);
+        float h = Math.min(stripH * 0.68f, 32 * dp);
+        float maxW = (width - side * 2) * 0.36f;
+        float overlap = 6 * dp, lift = 2.5f * dp;
+        float total = 0;
+        for (int i = 0; i < 3; i++) {
+            pillW[i] = 0;
+            if (pillLabel[i] == null) continue;
+            pillW[i] = Math.min(maxW, Math.max(54 * dp, pillPaint.measureText(pillLabel[i]) + 30 * dp));
+            total += pillW[i] - overlap;
+        }
+        total += overlap;
+        float x = (width - total) / 2f;
+        for (int i = 0; i < 3; i++) {
+            if (pillLabel[i] == null) {
+                pill[i].setEmpty();
+                pillShown[i] = null;
+                continue;
+            }
+            float cy = stripH / 2f + (i == 1 ? -lift : lift);
+            pill[i].set(x, cy - h / 2f, x + pillW[i], cy + h / 2f);
+            pillShown[i] = fitPill(pillLabel[i], pillW[i] - 18 * dp);
+            x += pillW[i] - overlap;
+        }
+    }
+
+    private String fitPill(String s, float max) {
+        if (pillPaint.measureText(s) <= max) return s;
+        int n = pillPaint.breakText(s, true, max - pillPaint.measureText("…"), null);
+        return s.substring(0, Math.max(1, n)) + "…";
+    }
+
+    private static final int[] PILL_HIT_ORDER = {2, 0, 1}; // top-most first
+    private static final int[] PILL_DRAW_ORDER = {1, 0, 2}; // middle first, the sides overlap it
+
+    private int pillAt(float x) {
+        for (int i : PILL_HIT_ORDER) {
+            if (pillShown[i] == null) continue;
+            if (x >= pill[i].left - 3 * dp && x <= pill[i].right + 3 * dp) return i;
+        }
+        int best = -1;
+        float bd = 30 * dp;
+        for (int i = 0; i < 3; i++) {
+            if (pillShown[i] == null) continue;
+            float d = Math.abs(pill[i].centerX() - x);
+            if (d < bd) {
+                bd = d;
+                best = i;
+            }
+        }
+        return best;
     }
 
     void setBubbles(boolean b) {
@@ -361,6 +456,7 @@ public final class KeyboardView extends View {
         width = w;
         computeMetrics();
         for (Key[][] l : layouts) layoutRows(l);
+        layoutPills();
         float letter = keyH * 0.56f;
         text.setTextSize(letter);
         bigText.setTextSize(keyH * 0.9f);
@@ -517,9 +613,14 @@ public final class KeyboardView extends View {
         p.key = null;
 
         if (y < stripH) {
-            p.strip = stripCell(x);
+            p.sug = hasSug;
+            p.strip = hasSug ? pillAt(x) : stripCell(x);
             stripPressed = p.strip;
-            if (p.strip == STRIP_EMOJI_COUNT) {
+            if (p.strip < 0) {
+                p.strip = -1;
+                return;
+            }
+            if (!p.sug && p.strip == STRIP_EMOJI_COUNT) {
                 lpPtr = p;
                 h.removeCallbacks(longPress);
                 h.postDelayed(longPress, LONG_PRESS_MS + 120);
@@ -589,7 +690,7 @@ public final class KeyboardView extends View {
         if (p == null || !p.active || p.committed) return;
         p.curX = x;
         if (p.strip >= 0) {
-            int c = y < stripH + 10 * dp ? stripCell(x) : -1;
+            int c = y < stripH + 10 * dp ? (p.sug ? pillAt(x) : stripCell(x)) : -1;
             int np = c == p.strip ? p.strip : -1;
             if (np != stripPressed) {
                 stripPressed = np;
@@ -653,7 +754,7 @@ public final class KeyboardView extends View {
         }
 
         if (p.strip >= 0) {
-            if (stripPressed == p.strip) onStripTap(p.strip);
+            if (stripPressed == p.strip) onStripTap(p.strip, p.sug);
             stripPressed = -1;
             p.strip = -1;
             invalidate();
@@ -768,8 +869,13 @@ public final class KeyboardView extends View {
         return Math.max(0, Math.min(n - 1, c));
     }
 
-    private void onStripTap(int cell) {
-        if (cell >= STRIP_EMOJI_COUNT) {
+    private void onStripTap(int cell, boolean sug) {
+        if (sug) {
+            if (hasSug && pillShown[cell] != null) {
+                ime.feedback(Feedback.KEY);
+                ime.onSuggestion(cell);
+            }
+        } else if (cell >= STRIP_EMOJI_COUNT) {
             ime.feedback(Feedback.KEY);
             ime.showEmoji(true);
         } else {
@@ -894,30 +1000,17 @@ public final class KeyboardView extends View {
         int n = stripCount();
         float cw = w / n;
         float cy = stripH / 2f;
+        if (hasSug) {
+            drawPills(c, alpha);
+            return;
+        }
         if (stripPressed >= 0 && stripPressed < n) {
             fill.setColor(th.stripPress);
             float l = side + stripPressed * cw;
             tmp.set(l + 2 * dp, 5 * dp, l + cw - 2 * dp, stripH - 5 * dp);
             c.drawRoundRect(tmp, radius, radius, fill);
         }
-        if (false) {
-            String[] s = ime.suggestionLabels();
-            stripText.setColor(th.text);
-            stripText.setAlpha(alpha);
-            fill.setColor(th.divider);
-            for (int i = 0; i < 3; i++) {
-                if (s[i] == null) continue;
-                float x = side + cw * i + cw / 2f;
-                stripText.setFakeBoldText(i == 1);
-                String label = ellipsize(s[i], cw - 12 * dp);
-                c.drawText(label, x, cy + stripOff, stripText);
-                if (i < 2 && s[i + 1] != null && stripPressed != i && stripPressed != i + 1) {
-                    float dx = side + cw * (i + 1);
-                    c.drawRect(dx - 0.5f * dp, cy - stripH * 0.22f, dx + 0.5f * dp, cy + stripH * 0.22f, fill);
-                }
-            }
-            stripText.setFakeBoldText(false);
-        } else {
+        {
             String[] em = ime.stripEmoji();
             emojiText.setAlpha(alpha);
             for (int i = 0; i < STRIP_EMOJI_COUNT && i < em.length; i++) {
@@ -933,6 +1026,38 @@ public final class KeyboardView extends View {
             icon.lineTo(x, cy + s * 0.55f);
             icon.lineTo(x + s, cy - s * 0.45f);
             c.drawPath(icon, stroke);
+        }
+    }
+
+    private void drawPills(Canvas c, int alpha) {
+        // pop-in: overshoot scale over ~240 ms when the pills first appear
+        float t = (SystemClock.uptimeMillis() - sugAppearAt) / 240f;
+        float pop = 1f;
+        if (t < 1f) {
+            float u = t - 1f;
+            pop = 0.6f + 0.4f * (1f + u * u * (2.7f * u + 1.7f)); // overshoot curve
+            postInvalidateOnAnimation();
+        }
+        float a = Math.min(1f, Math.max(0f, t * 2.5f)) * alpha / 255f;
+        for (int i : PILL_DRAW_ORDER) {
+            if (pillShown[i] == null) continue;
+            RectF r = pill[i];
+            float rad = r.height() / 2f;
+            float sc = pop * (stripPressed == i ? 0.93f : 1f);
+            c.save();
+            c.rotate(TILT[i], r.centerX(), r.centerY());
+            c.scale(sc, sc, r.centerX(), r.bottom);
+            int col = stripPressed == i ? th.pillPressed : th.pill;
+            pillFill.setColor(KbTheme.withAlpha(col, Color.alpha(col) / 255f * a));
+            pillFill.setShadowLayer(6 * dp, 0, 2 * dp, KbTheme.withAlpha(0xFF000000, (th.dark ? 0.45f : 0.22f) * a));
+            c.drawRoundRect(r, rad, rad, pillFill);
+            pillFill.clearShadowLayer();
+            pillRimPaint.setColor(KbTheme.withAlpha(th.pillRim, Color.alpha(th.pillRim) / 255f * a));
+            c.drawRoundRect(r, rad, rad, pillRimPaint);
+            pillPaint.setColor(KbTheme.withAlpha(th.pillText, a));
+            pillPaint.getFontMetrics(pillFm);
+            c.drawText(pillShown[i], r.centerX(), r.centerY() - (pillFm.ascent + pillFm.descent) / 2f, pillPaint);
+            c.restore();
         }
     }
 
